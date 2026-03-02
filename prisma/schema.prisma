@@ -1,0 +1,153 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ─── JOURNAL ──────────────────────────────────────────────────────────────────
+
+model JournalEntry {
+  id               String    @id @default(cuid())
+  content          String
+  inputMethod      String    @default("text") // "text" | "voice"
+  summary          String?
+  processingStatus String    @default("pending") // "pending" | "processing" | "done" | "error"
+  processingError  String?
+  processedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  contactMentions ContactMention[]
+  eventMentions   EventMention[]
+  fleetingNotes   FleetingNote[]
+  tasks           Task[]
+
+  @@index([createdAt])
+  @@index([processingStatus])
+}
+
+// ─── CONTACTS ─────────────────────────────────────────────────────────────────
+
+model Contact {
+  id        String   @id @default(cuid())
+  name      String
+  aliases   String   @default("[]") // JSON array of alternate names
+  email     String?
+  phone     String?
+  notes     String?
+  isTemp    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  comments ContactComment[]
+  mentions ContactMention[]
+  task     Task?
+
+  @@index([name])
+  @@index([isTemp])
+}
+
+model ContactComment {
+  id            String   @id @default(cuid())
+  contactId     String
+  content       String
+  sourceEntryId String
+  createdAt     DateTime @default(now())
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([contactId])
+}
+
+model ContactMention {
+  id        String   @id @default(cuid())
+  entryId   String
+  contactId String
+  rawName   String
+  context   String
+  createdAt DateTime @default(now())
+
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  contact Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, contactId])
+  @@index([entryId])
+  @@index([contactId])
+}
+
+// ─── CALENDAR EVENTS ──────────────────────────────────────────────────────────
+
+model CalendarEvent {
+  id          String    @id @default(cuid())
+  title       String
+  description String?
+  startDate   DateTime
+  endDate     DateTime?
+  allDay      Boolean   @default(false)
+  location    String?
+  isTemp      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  mentions EventMention[]
+  task     Task?
+
+  @@index([startDate])
+  @@index([isTemp])
+}
+
+model EventMention {
+  id        String   @id @default(cuid())
+  entryId   String
+  eventId   String
+  rawText   String
+  context   String
+  createdAt DateTime @default(now())
+
+  entry JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  event CalendarEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, eventId])
+  @@index([entryId])
+  @@index([eventId])
+}
+
+// ─── TASKS (Temp Record Resolution) ──────────────────────────────────────────
+
+model Task {
+  id            String    @id @default(cuid())
+  type          String // "resolve_contact" | "resolve_event"
+  status        String    @default("pending") // "pending" | "saved" | "updated" | "deleted"
+  prompt        String
+  tempContactId String?   @unique
+  tempEventId   String?   @unique
+  sourceEntryId String
+  resolvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tempContact  Contact?       @relation(fields: [tempContactId], references: [id])
+  tempEvent    CalendarEvent? @relation(fields: [tempEventId], references: [id])
+  sourceEntry  JournalEntry   @relation(fields: [sourceEntryId], references: [id])
+
+  @@index([status])
+  @@index([type])
+}
+
+// ─── FLEETING NOTES ───────────────────────────────────────────────────────────
+
+model FleetingNote {
+  id            String   @id @default(cuid())
+  content       String
+  tags          String   @default("[]") // JSON array
+  sourceEntryId String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sourceEntry JournalEntry @relation(fields: [sourceEntryId], references: [id], onDelete: Cascade)
+
+  @@index([sourceEntryId])
+  @@index([createdAt])
+}
